@@ -399,6 +399,86 @@ final class HeadlessSessionTests: XCTestCase {
   }
 }
 
+final class TrackRemoteBranchTests: XCTestCase {
+  private var originalCWD: String!
+  private var tmp: String!
+
+  override func setUp() {
+    super.setUp()
+    originalCWD = FileManager.default.currentDirectoryPath
+    tmp = NSTemporaryDirectory() + "workr-track-tests-" + UUID().uuidString
+    try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+  }
+
+  override func tearDown() {
+    FileManager.default.changeCurrentDirectoryPath(originalCWD)
+    try? FileManager.default.removeItem(atPath: tmp)
+    super.tearDown()
+  }
+
+  @discardableResult
+  private func git(_ args: [String], in dir: String) -> CommandOutput? {
+    let identity = [
+      "-c", "user.email=test@example.com",
+      "-c", "user.name=Test",
+      "-c", "commit.gpgsign=false",
+    ]
+    return try? Shell.capture("git", identity + args, currentDirectory: dir)
+  }
+
+  func testSplitsOffTheRemote() {
+    let split = StartCommand.splitUpstream("origin/user/topic", remotes: ["origin", "fork"])
+    XCTAssertEqual(split.remote, "origin")
+    XCTAssertEqual(split.branch, "user/topic")
+  }
+
+  func testPrefersTheLongestRemoteName() {
+    let split = StartCommand.splitUpstream("me/fork/topic", remotes: ["me", "me/fork"])
+    XCTAssertEqual(split.remote, "me/fork")
+    XCTAssertEqual(split.branch, "topic")
+  }
+
+  func testAssumesOriginWithoutARemotePrefix() {
+    let split = StartCommand.splitUpstream("user/topic", remotes: ["origin"])
+    XCTAssertEqual(split.remote, "origin")
+    XCTAssertEqual(split.branch, "user/topic")
+  }
+
+  func testBranchArgumentIsOptionalWithTrack() throws {
+    XCTAssertEqual(try Start.parse(["--track", "origin/x", "y"]).branch, "y")
+    XCTAssertNoThrow(try Start.parse(["--track", "origin/x"]))
+    XCTAssertThrowsError(try Start.parse([]))
+  }
+
+  func testRejectsTrackWithProvider() {
+    XCTAssertThrowsError(try Start.parse(["--provider", "p", "--track", "origin/x", "x"]))
+  }
+
+  func testWorktreeTracksTheFetchedRemoteBranch() throws {
+    let upstream = tmp + "/upstream"
+    let repo = tmp + "/repo"
+    try FileManager.default.createDirectory(atPath: upstream, withIntermediateDirectories: true)
+    git(["init", "-q", "-b", "main"], in: upstream)
+    git(["commit", "-q", "--allow-empty", "-m", "base"], in: upstream)
+    git(["clone", "-q", upstream, repo], in: tmp)
+    // The branch appears on the remote only after the clone, so it must be fetched.
+    git(["checkout", "-q", "-b", "user/topic"], in: upstream)
+    git(["commit", "-q", "--allow-empty", "-m", "topic"], in: upstream)
+
+    FileManager.default.changeCurrentDirectoryPath(repo)
+    let split = StartCommand.splitUpstream("origin/user/topic", remotes: Git.remotes())
+    try Git.fetch(remote: split.remote, branch: split.branch)
+    try Git.worktreeAddTracking(tmp + "/wt", split.branch, upstream: "origin/user/topic")
+
+    let tracked = git(["rev-parse", "--abbrev-ref", "user/topic@{upstream}"], in: repo)
+    XCTAssertEqual(
+      tracked?.stdoutString.trimmingCharacters(in: .whitespacesAndNewlines), "origin/user/topic")
+    let head = git(["branch", "--show-current"], in: tmp + "/wt")
+    XCTAssertEqual(
+      head?.stdoutString.trimmingCharacters(in: .whitespacesAndNewlines), "user/topic")
+  }
+}
+
 final class BuildArtifactsTests: XCTestCase {
   private var root: String!
 

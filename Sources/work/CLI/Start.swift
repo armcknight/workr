@@ -45,11 +45,33 @@ struct Start: ParsableCommand {
       valueName: "KEY=VALUE"))
   var param: [String] = []
 
+  @Option(
+    name: [.short, .long],
+    help: ArgumentHelp(
+      "Check out this remote branch for tracking in the worktree, like `git checkout -b <branch> --track <remote>/<branch>`. It is fetched first. With no remote prefix, `origin` is used. The branch argument defaults to the name without the remote.",
+      valueName: "REMOTE/BRANCH"))
+  var track: String?
+
   @Argument(
-    help: "Branch name. For --provider, must include a Linear ticket ID, e.g. user/team-123-slug.")
-  var branch: String
+    help: ArgumentHelp(
+      "Branch name. For --provider, must include a Linear ticket ID, e.g. user/team-123-slug. Optional with --track.",
+      valueName: "branch"))
+  var branchArgument: String?
+
+  /// The local branch to work on: the argument, or else the tracked branch's name.
+  var branch: String {
+    if let branchArgument { return branchArgument }
+    // validate() guarantees track is set when there is no branch argument.
+    return StartCommand.splitUpstream(track ?? "", remotes: Git.remotes()).branch
+  }
 
   func validate() throws {
+    if branchArgument == nil && track == nil {
+      throw ValidationError("Missing expected argument '<branch>'")
+    }
+    if track != nil && provider != nil {
+      throw ValidationError("--track works only with a local worktree, not with --provider")
+    }
     if sessionId != nil || resume != nil {
       if sessionId != nil && resume != nil {
         throw ValidationError("--session-id and --resume are mutually exclusive")

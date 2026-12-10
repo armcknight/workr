@@ -25,6 +25,30 @@ enum Git {
     }
   }
 
+  /// Adds a worktree on a new branch `branch` that starts at, and tracks,
+  /// the remote-tracking branch `upstream` (e.g. `origin/topic`).
+  static func worktreeAddTracking(_ path: String, _ branch: String, upstream: String) throws {
+    let arguments = ["worktree", "add", "--track", "-b", branch, path, upstream]
+    if try Shell.run("git", arguments) != 0 {
+      throw WorkError("git \(arguments.joined(separator: " ")) failed")
+    }
+  }
+
+  /// The names of the repository's remotes.
+  static func remotes() -> [String] {
+    guard let out = try? Shell.capture("git", ["remote"]), out.succeeded else { return [] }
+    return out.stdoutString.split(separator: "\n").map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+  }
+
+  /// Fetches one branch from a remote, which also updates its remote-tracking branch.
+  static func fetch(remote: String, branch: String) throws {
+    if try Shell.run("git", ["fetch", remote, branch]) != 0 {
+      throw WorkError("git fetch \(remote) \(branch) failed")
+    }
+  }
+
   /// Removes the worktree at `path`. git refuses one with submodules unless
   /// forced, so it is forced then, but only when neither the worktree nor its
   /// submodules hold work that would be lost.

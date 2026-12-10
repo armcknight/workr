@@ -8,8 +8,9 @@ enum StartCommand {
       throw WorkError("Not in a git repository")
     }
 
+    let branch = args.branch
     let worktreePath = cfg.worktree.pathTemplate.replacingOccurrences(
-      of: "{branch}", with: args.branch)
+      of: "{branch}", with: branch)
     let fm = FileManager.default
 
     if isDirectory(worktreePath) {
@@ -20,12 +21,19 @@ enum StartCommand {
       }
     } else {
       print("Creating worktree: \(worktreePath)")
-      if Git.branchExists(args.branch) {
-        print("Branch \(args.branch) already exists, using existing branch")
-        try Git.worktreeAdd(worktreePath, args.branch)
+      if Git.branchExists(branch) {
+        print("Branch \(branch) already exists, using existing branch")
+        try Git.worktreeAdd(worktreePath, branch)
+      } else if let track = args.track {
+        let upstream = splitUpstream(track, remotes: Git.remotes())
+        print("Fetching \(upstream.remote)/\(upstream.branch)...")
+        try Git.fetch(remote: upstream.remote, branch: upstream.branch)
+        print("Creating branch \(branch) to track \(upstream.remote)/\(upstream.branch)")
+        try Git.worktreeAddTracking(
+          worktreePath, branch, upstream: "\(upstream.remote)/\(upstream.branch)")
       } else {
-        print("Creating new branch: \(args.branch)")
-        try Git.worktreeAddNewBranch(worktreePath, args.branch)
+        print("Creating new branch: \(branch)")
+        try Git.worktreeAddNewBranch(worktreePath, branch)
       }
 
       for file in cfg.worktree.symlinkFiles {
@@ -97,6 +105,18 @@ enum StartCommand {
   }
 
   // MARK: - Helpers
+
+  /// Split a `--track` value into its remote and the branch on that remote.
+  /// The longest remote name that prefixes the value wins, so a remote whose
+  /// name has a slash in it is found. With no matching remote, `origin` is
+  /// assumed and the whole value is the branch.
+  static func splitUpstream(_ track: String, remotes: [String]) -> (remote: String, branch: String) {
+    let match = remotes
+      .filter { track.hasPrefix("\($0)/") && track.count > $0.count + 1 }
+      .max { $0.count < $1.count }
+    guard let remote = match else { return ("origin", track) }
+    return (remote, String(track.dropFirst(remote.count + 1)))
+  }
 
   /// Extract a Linear ticket ID (`[a-z]+-[0-9]+`, case-insensitive), uppercased.
   static func extractTicketID(_ branch: String) -> String? {

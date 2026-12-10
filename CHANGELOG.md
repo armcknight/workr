@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `work start --track <remote>/<branch>` (`-t`) fetches a remote branch and creates the worktree on a local branch that tracks it.
+
 ## [1.3.0] 2026-11-03
 
 ### Added
